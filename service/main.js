@@ -56,7 +56,9 @@ const GET = {
   '/icon': (q, res) => readApps(() => apps.picture(q.get('id') || '', CARDS, (d) => answer(res, d, 'image/png'))),
   '/poster': (q, res) => shows.poster(q.get('id') || '', (d) => answer(res, d, 'image/jpeg'))
 };
+const preload = () => luna.call('com.webos.applicationManager/launch', { id: config.OVERLAY, preload: 'full', params: { show: '' } });
 const POST = {
+  '/closed': (b, cb) => { setTimeout(preload, 1200); cb({ ok: true }); },
   '/open': (b, cb) => readApps(() => open(b, cb)),
   '/settings': (b, cb) => panel.set(String(b.id || ''), b.value === undefined || b.value === null ? '' : String(b.value), cb)
 };
@@ -108,7 +110,7 @@ function start() {
     keys(5);
     if (store.get().saver.what !== 'tv') saver.use(store.get().saver, (r) => { if (!r.ok) console.log('saver: ' + r.error); });
     // Loaded ahead, so that it opens at once.
-    luna.call('com.webos.applicationManager/launch', { id: config.OVERLAY, preload: 'full', params: { show: '' } });
+    preload();
     // What is plugged in is found again as the TV wakes.
     let on = true;
     luna.watch('com.webos.service.tvpower/power/getPowerState', {}, (r) => { const now = r.state === 'Active'; if (now && !on) sources.quiet(); on = now; });

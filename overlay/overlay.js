@@ -1,7 +1,7 @@
 /*
  * What opens over a picture: Sources, for the Source key or a source just
  * plugged in, and Settings, for the Settings key. An overlay window, as the
- * app's own window can't lie over HDMI. It stays loaded and hides itself.
+ * app's own window can't lie over HDMI. The service keeps it loaded ahead.
  * The panel's pages are service/panel.js's lines, as the app reads them.
  */
 (function () {
@@ -34,7 +34,9 @@
     var mine = ++turn;
     clearTimeout(idle); send(); mode = '';
     $('sources').classList.remove('on'); $('panel').classList.remove('on');
-    setTimeout(function () { if (mine === turn && sys.hide) sys.hide(); }, 260);
+    // Closed, not hidden: a hidden window keeps the keys, and Home its rows away. The service loads it again.
+    ask('/closed', {});
+    setTimeout(function () { if (mine === turn) window.close(); }, 260);
   }
 
   /* Sources */
