@@ -1,12 +1,22 @@
-# Carina
+<p align="center"><img src="docs/banner.webp" width="100%" alt="Carina: the Milky Way, turning slowly"></p>
+
+<p align="center">
+<img src="https://img.shields.io/badge/tried_on-webOS_5.6-8a7bd8" alt="Tried on webOS 5.6">
+<img src="https://img.shields.io/badge/60-fps-5b6fd6" alt="60 frames a second">
+<img src="https://img.shields.io/badge/licence-MIT-c58fb8" alt="MIT licence">
+</p>
 
 A Home for rooted LG TVs: a turning Milky Way behind panes of glass, drawn by the GPU at 60 frames a second.
+
+![Carina's Home: the clock, the weather, the dock and the rows of apps](docs/home.jpg)
 
 - A dock you choose, with every other app in rows below it. Hold OK on a tile to move it.
 - Your sources, with your own names and icons, on the Source button.
 - The TV's picture, sound, power and other settings, on the Settings button.
 - Weather, and what is popular on the streaming apps you have.
 - A screen saver of the galaxy or of LG's own pictures.
+
+<p align="center"><img src="docs/sources.jpg" width="70%" alt="Sources, over Home"></p>
 
 Tried on one TV: an LG CX with webOS 5.6. It needs root, [Homebrew Channel](https://www.webosbrew.org) and, to open on the Home button, Home Chooser.
 
@@ -37,6 +47,8 @@ Before removing it, run `node keyfilter.js off` in the app's `service` folder, t
 `app/` is the Home, in C with SDL2 and OpenGL ES. `service/` runs on the TV as root and answers only the TV itself, on port 8674. `overlay/` is what opens over a picture. `node test/run.js` runs the tests.
 
 The TV asks TVmaze for shows and Open-Meteo for the weather at the place you set. See [THIRD-PARTY.md](THIRD-PARTY.md).
+
+App names and logos in the pictures belong to their owners.
 
 ## Licence
 
