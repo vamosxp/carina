@@ -1,0 +1,15 @@
+{
+  "id": "com.carina.home",
+  "version": "0.1.0",
+  "vendor": "Carina",
+  "type": "native",
+  "main": "carina",
+  "title": "Carina",
+  "icon": "icon.png",
+  "largeIcon": "icon.png",
+  "iconColor": "#04060f",
+  "bgColor": "#04060f",
+  "noSplashOnLaunch": true,
+  "spinnerOnLaunch": false,
+  "appCategory": ["home"]
+}
