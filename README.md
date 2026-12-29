@@ -8,7 +8,9 @@
 
 A Home for rooted LG TVs: a turning Milky Way behind panes of glass, drawn by the GPU at 60 frames a second.
 
-![Carina's Home: the clock, the weather, the dock and the rows of apps](docs/home.jpg)
+![A tour: the dock, the rows of apps, Sources, Settings and the screen savers](docs/tour.webp)
+
+<p align="center"><a href="docs/tour.mp4">Watch it as a video</a></p>
 
 - A dock you choose, with every other app in rows below it. Hold OK on a tile to move it.
 - Your sources, with your own names and icons, on the Source button.
@@ -16,22 +18,30 @@ A Home for rooted LG TVs: a turning Milky Way behind panes of glass, drawn by th
 - Weather, and what is popular on the streaming apps you have.
 - A screen saver of the galaxy or of LG's own pictures.
 
-<p align="center"><img src="docs/sources.jpg" width="70%" alt="Sources, over Home"></p>
+| Home | Sources | Settings |
+|---|---|---|
+| ![Home](docs/home.jpg) | ![Sources](docs/sources.jpg) | ![Settings](docs/settings.jpg) |
 
 Tried on one TV: an LG CX with webOS 5.6. It needs root, [Homebrew Channel](https://www.webosbrew.org) and, to open on the Home button, Home Chooser.
 
 ## Install
 
-Build it on a computer with Python 3, clang and lld:
+Download the two `.ipk` files and `install.sh` from the [latest release](https://github.com/vamosxp/carina/releases/latest).
+
+Copy the `.ipk` files to `/media/developer/temp` on the TV and `install.sh` to `/tmp`, then run `sh /tmp/install.sh` there as root. Choose Carina in Home Chooser.
+
+A picture of your own for an app goes in `/var/lib/carina/cards/<app id>.png`.
+
+### Build it yourself
+
+With Python 3, clang and lld on a computer:
 
 ```sh
 python3 tools/build.py clang ld.lld carina
 python3 tools/pack.py carina .
 ```
 
-Copy the two `.ipk` files to `/media/developer/temp` on the TV and `tools/install.sh` to `/tmp`, then run `sh /tmp/install.sh` there as root. Choose Carina in Home Chooser.
-
-A picture of your own for an app goes in `/var/lib/carina/cards/<app id>.png`.
+The install script is `tools/install.sh`.
 
 ## What it changes on the TV
 
