@@ -8,7 +8,7 @@
 
 A Home for rooted LG TVs: a turning Milky Way behind panes of glass, drawn by the GPU at 60 frames a second.
 
-![A tour: the dock, the rows of apps, Sources, Settings and the screen savers](docs/tour.webp)
+![A tour: the dock, the rows of apps, Sources, Settings, the idle fade and one of LG's pictures](docs/tour.webp)
 
 <p align="center"><a href="docs/tour.mp4">Watch it as a video</a></p>
 
@@ -16,6 +16,7 @@ A Home for rooted LG TVs: a turning Milky Way behind panes of glass, drawn by th
 - Your sources, with your own names and icons, on the Source button.
 - The TV's picture, sound, power and other settings, on the Settings button.
 - Weather, and what is popular on the streaming apps you have.
+- Kind to an OLED: after a minute without a press, everything fades but the galaxy, dimmed.
 - A screen saver of the galaxy or of LG's own pictures.
 
 | Home | Sources | Settings |
