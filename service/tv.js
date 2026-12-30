@@ -5,6 +5,7 @@
  * read out or written. A setting the TV lacks is left out.
  */
 const luna = require('./luna');
+const mode = require('./mode');
 
 const S = 'com.webos.settingsservice/';
 const eq = (at, name) => ['sound', 'userEqualizerValues', name, '', at];
@@ -28,7 +29,8 @@ const PAGES = {
   equaliser: [eq(0, '100 Hz'), eq(1, '300 Hz'), eq(2, '1 kHz'), eq(3, '3 kHz'), eq(4, '10 kHz')],
   avsync: [['sound', 'avSync', 'Adjust AV sync'], ['sound', 'avSyncSpeaker', 'TV speaker'], ['sound', 'avSyncSpdif', 'External speaker'], ['sound', 'avSyncBtSurround', 'Bluetooth'],
     ['sound', 'avSyncBypass', 'Bypass']],
-  hdmi: [['other', 'simplinkEnable', 'SimpLink', 'Devices and the TV control each other over HDMI'], ['other', 'simplinkAutoPowerOn', 'Devices switch the TV on']]
+  hdmi: [['other', 'simplinkEnable', 'SimpLink', 'Devices and the TV control each other over HDMI'], ['other', 'simplinkAutoPowerOn', 'Devices switch the TV on'],
+    ['general', 'noSignalScreenSaver', 'Pictures on No Signal', 'LG’s framed pictures, on an input with nothing coming in']]
     .concat(PORTS.map((n) => ['other', 'uhdDeepColorHDMI' + n, 'HDMI ' + n + ' Deep Colour']), PORTS.map((n) => ['sound', 'inputAudioFormatHDMI' + n, 'HDMI ' + n + ' sound'])),
   timers: [['time', 'autoOff15Min', 'Switch off with no signal', 'After 15 minutes'], ['time', 'autoOff2HourOnTimer', 'Switch off again after the On Timer', 'After 2 hours'],
     ['option', 'quickStartMode', 'Quick Start+'], ['option', 'standByLight', 'Standby light'], ['option', 'logoLight', 'Logo light']],
@@ -113,7 +115,10 @@ function set(id, value, cb) {
     const was = r[4] === undefined ? all[r[1]] : all[r[1]][r[4]];
     let to = it.type === 'switch' && typeof was === 'boolean' ? value === 'on' : it.type === 'switch' && (was === 'true' || was === 'false') ? String(value === 'on') : typeof was === 'number' ? n : value;
     if (r[4] !== undefined) { const list = all[r[1]].slice(); list[r[4]] = to; to = list; }
-    luna.call(S + 'setSystemSettings', { category: r[0], settings: { [r[1]]: to } }, (a) => cb(a.returnValue ? { ok: true } : { ok: false, error: a.errorText || 'The TV refused it' }));
+    luna.call(S + 'setSystemSettings', { category: r[0], settings: { [r[1]]: to } }, (a) => {
+      if (a.returnValue && r[1] === 'pictureMode') mode.chosen(to);
+      cb(a.returnValue ? { ok: true } : { ok: false, error: a.errorText || 'The TV refused it' });
+    });
   });
 }
 module.exports = { page, set, item, say, PAGES };

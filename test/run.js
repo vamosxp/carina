@@ -23,6 +23,48 @@ const st = store.load(DIR);
 // A field can't break its line.
 assert.strictEqual(scene.line(['a|b', 'c\nd', null]), 'a b|c d|');
 
+// FILMMAKER MODE is undone as Home comes back from an app, and never when the owner chose it.
+{
+  const mode = require('../service/mode'), { APP } = require('../service/config'), film = { settings: { pictureMode: 'filmMaker' }, dimension: { dynamicRange: 'sdr' } };
+  const later = global.setTimeout, puts = () => sent.filter((c) => /setSystemSettings/.test(c[0])).length;
+  global.setTimeout = () => 0;
+  mode.chosen('expert2');
+  mode.front('prime'); mode.seen(film); assert.strictEqual(puts(), 0);
+  mode.front(APP); mode.seen(film); assert.strictEqual(puts(), 1); assert.strictEqual(sent[sent.length - 1][1].settings.pictureMode, 'expert2'); assert.strictEqual(st.mode, 'expert2');
+  mode.front('com.palm.app.settings'); mode.front(APP); mode.seen(film); assert.strictEqual(puts(), 1); assert.strictEqual(st.mode, 'filmMaker');
+  mode.front('prime'); mode.front(APP); mode.seen(film); assert.strictEqual(puts(), 1);
+  mode.chosen('expert2'); mode.seen({ settings: { pictureMode: 'hdrCinema' }, dimension: { dynamicRange: 'hdr' } }); assert.strictEqual(st.mode, 'expert2');
+  mode.seen(null); mode.seen({ settings: { pictureMode: {} } }); assert.strictEqual(st.mode, 'expert2');
+  mode.front('');
+  global.setTimeout = later;
+}
+
+// A key press is Home's only while Home is in front and waiting; else the overlay's.
+{
+  const press = (what) => { let r; main.POST['/press']({ what }, (x) => { r = x; }); return r.ok; }, { OVERLAY } = require('../service/config');
+  assert(press('sources')); assert.deepStrictEqual(sent[sent.length - 1][1], { id: OVERLAY, params: { show: 'sources' } });
+  assert(!press('else'));
+}
+assert(scene.text(APPS, sources.all(st), [], null, st, 9).includes('\nsource|dev|HDMI_1|Console|'));
+
+// A new keys.js is taken in at once: out of the compositor's list and in again; the same one is left alone.
+{
+  const filter = require('../service/keyfilter'), was = luna.call, LIST = 'com.webos.surfacemanager.keyFilters', lgs = { handler: 'handleLG', file: '/lg.js' };
+  let list = [lgs], puts = [], refuse = false, ok;
+  luna.call = (to, p, cb) => {
+    if (/getConfigs/.test(to)) return cb({ configs: { [LIST]: list } });
+    if (refuse) return cb({ returnValue: false });
+    list = p.configs[LIST]; puts.push(list.length); cb({ returnValue: true });
+  };
+  const apply = (on) => { puts = []; filter.apply(on, (x) => { ok = x; }); return puts.join(); }, file = path.join(DIR, 'keys.js');
+  assert.strictEqual(apply(true), '2'); assert(ok && list[1] === lgs && !/@[A-Z]+@/.test(fs.readFileSync(file, 'utf8')));
+  assert.strictEqual(apply(true), '');
+  fs.writeFileSync(file, 'old'); refuse = true; apply(true); assert(!ok); refuse = false;
+  assert.strictEqual(apply(true), '1,2'); assert(ok);
+  assert.strictEqual(apply(true), ''); assert.strictEqual(apply(false), '1'); assert.deepStrictEqual(list, [lgs]);
+  luna.call = was;
+}
+
 // The dock and the order.
 st.dock = ['a', 'b'];
 assert(set('move:app:c', 'dock:0')); assert.deepStrictEqual(store.get().dock, ['c', 'a', 'b']);

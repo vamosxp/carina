@@ -75,7 +75,7 @@ const PAGES = {
   home: (cb) => cb('Home screen', [
     link('dock', 'Dock', 'Which apps and sources live in the dock. The rest are in rows below it'), link('apps', 'Apps shown', ''), link('sources', 'Sources', ''),
     link('shows', 'What’s new rows', 'The rows of shows at the bottom, for each app or none'),
-    input('place', 'Weather for', st().place ? st().place.name : '', st().place ? st().place.name : 'Not set', 'Press OK to type a town. Left empty, there is no weather'),
+    input('place', 'Weather for', st().place ? st().place.name : '', st().place ? st().place.name : 'Not set', 'Open it to type a town. Left empty, there is no weather'),
     toggle('hour24', '24-hour clock', st().hour24, '')]),
   dock: (cb) => { const now = docked(); cb('Dock', [link('dockSources', 'Sources', 'Any source can be in the dock too')].concat(scene.shownApps(apps.all(), st()).map((a) => dockSwitch(a.id, a.title, now)))); },
   dockSources: (cb) => { const now = docked(); cb('Sources in the dock', all().map((d) => dockSwitch('dev:' + d.id, d.name, now))); },
@@ -90,7 +90,7 @@ const PAGES = {
 function source(id, cb) {
   const d = all().find((o) => o.id === id);
   if (!d) return cb(null);
-  cb(d.name, [input('name:' + id, 'Name', d.name, d.name, 'Press OK to type a name. Left empty, the TV’s own comes back'),
+  cb(d.name, [input('name:' + id, 'Name', d.name, d.name, 'Open it to type a name. Left empty, the TV’s own comes back'),
     choice('icon:' + id, 'Icon', st().icons[id] || 'auto', pairs(ICONS), 'Automatic goes by the name'),
     toggle('dev:' + id, 'Show on Home', st().hidden.dev.indexOf(id) < 0, ''), dockSwitch('dev:' + id, 'In the dock', docked()), action('go:' + id, 'Switch to it', '')]
     .concat(d.port ? [info('Port', 'HDMI ' + d.port), info('Device', d.own)] : [], d.always ? [] : info('Picture', !d.plugged ? 'Nothing connected' : d.picture ? 'On' : 'No signal')));

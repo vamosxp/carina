@@ -68,6 +68,7 @@ function text(apps, sources, shows, w, st, hour) {
   const seen = shownSources(sources, st).filter((d) => d.plugged || !st.hideUnused), inputs = seen.filter((d) => keys.indexOf('dev:' + d.id) < 0);
   if (inputs.length) out.push(line(['row', 'input', 'Sources']));
   inputs.forEach((d) => out.push(line(['tile'].concat(source(d), ''))));
+  seen.slice(0, 8).forEach((d) => out.push(line(['source'].concat(source(d), ''))));
   seen.filter((d) => d.plugged && !d.always).slice(0, CHIPS).forEach((d) => out.push(line(['chip'].concat(source(d), d.name.length > CHIP_NAME ? d.name.slice(0, CHIP_NAME - 1) + '…' : d.name))));
   if (st.hiddenShows.indexOf('*') < 0) {
     shows.filter((r) => st.hiddenShows.indexOf(r.app) < 0).forEach((r) => {

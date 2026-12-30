@@ -20,9 +20,10 @@ const scene = require('./scene');
 const panel = require('./panel');
 const saver = require('./saver');
 const keyfilter = require('./keyfilter');
+const mode = require('./mode');
 
 const CARDS = path.join(config.DATA, 'cards'), HOSTS = ['127.0.0.1:' + config.PORT, 'localhost:' + config.PORT];
-let key = '', listed = 0;
+let key = '', listed = 0, front = '', waiting = null;
 
 function readApps(cb) {
   if (Date.now() - listed < 15000 && apps.all().length) return cb();
@@ -42,6 +43,25 @@ function open(body, cb) {
   return d ? sources.open(d, cb) : cb({ ok: false, error: 'It is not on this TV any more' });
 }
 
+/*
+ * Home draws Sources and Settings itself, and asks /wait for the word: one
+ * request held open, as nothing can call the app. False where Home isn't there.
+ */
+function tell(what) {
+  if (!waiting || (what && front !== config.APP)) return false;
+  const res = waiting;
+  waiting = null;
+  answer(res, what, TEXT);
+  return true;
+}
+function wait(q, res) {
+  tell('');
+  waiting = res;
+  const timer = setTimeout(() => { if (waiting === res) tell(''); }, 20000);
+  res.on('close', () => { clearTimeout(timer); if (waiting === res) waiting = null; });
+  res.on('finish', () => clearTimeout(timer));
+}
+
 const TEXT = 'text/plain; charset=utf-8';
 function answer(res, body, type) {
   const found = body !== null && body !== undefined;
@@ -50,6 +70,7 @@ function answer(res, body, type) {
   res.end(data);
 }
 const GET = {
+  '/wait': wait,
   '/scene': (q, res) => readApps(() => answer(res, drawn(), TEXT)),
   '/settings': (q, res) => readApps(() => panel.page(q.get('page') || 'root', (t) => answer(res, t, TEXT))),
   '/sources': (q, res) => apps.front((app) => answer(res, { front: app, sources: picked() })),
@@ -58,6 +79,11 @@ const GET = {
 };
 const preload = () => luna.call('com.webos.applicationManager/launch', { id: config.OVERLAY, preload: 'full', params: { show: '' } });
 const POST = {
+  '/press': (b, cb) => {
+    if (b.what !== 'sources' && b.what !== 'settings') return cb({ ok: false, error: 'Not understood' });
+    if (tell(b.what)) return cb({ ok: true });
+    apps.launch(config.OVERLAY, { show: b.what }, cb);
+  },
   '/closed': (b, cb) => { setTimeout(preload, 1200); cb({ ok: true }); },
   '/open': (b, cb) => readApps(() => open(b, cb)),
   '/settings': (b, cb) => panel.set(String(b.id || ''), b.value === undefined || b.value === null ? '' : String(b.value), cb)
@@ -106,15 +132,18 @@ function start() {
     apps.refresh();
     shows.start(config.DATA);
     weather.get(store.get().place);
-    sources.start((d) => { if (store.get().popup) apps.launch(config.OVERLAY, { show: 'new', id: d.id }); });
+    let on = true, asleep = false;
+    // With the picture off, as in standby, a new source lights nothing up.
+    sources.start((d) => { if (!asleep && store.get().popup && !tell('new|' + d.id)) apps.launch(config.OVERLAY, { show: 'new', id: d.id }); });
     keys(5);
     if (store.get().saver.what !== 'tv') saver.use(store.get().saver, (r) => { if (!r.ok) console.log('saver: ' + r.error); });
+    mode.start();
+    luna.watch('com.webos.applicationManager/getForegroundAppInfo', {}, (r) => { if (typeof r.appId === 'string') { front = r.appId; mode.front(front); } });
     // Loaded ahead, so that it opens at once.
     preload();
     // What is plugged in is found again as the TV wakes.
-    let on = true;
-    luna.watch('com.webos.service.tvpower/power/getPowerState', {}, (r) => { const now = r.state === 'Active'; if (now && !on) sources.quiet(); on = now; });
+    luna.watch('com.webos.service.tvpower/power/getPowerState', {}, (r) => { const now = r.state === 'Active'; if (now && !on) sources.quiet(); on = now; asleep = /standby|suspend|off/i.test(r.state || ''); });
   });
 }
-module.exports = { serve, allowed, setKey: (k) => { key = k; } };
+module.exports = { POST, serve, allowed, tell, setFront: (id) => { front = id; }, setKey: (k) => { key = k; } };
 if (require.main === module) start();

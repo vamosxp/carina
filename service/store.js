@@ -10,6 +10,7 @@ const FRESH = {
   names: {}, icons: {},              // of sources, by id
   hiddenShows: [],                   // app ids, or '*' for all
   hideUnused: true, popup: true, hour24: false,
+  mode: '',                          // the owner's picture mode, for mode.js
   place: null,                       // { name, lat, lon }
   saver: { what: 'tv', seconds: 30 }
 };
@@ -37,7 +38,10 @@ function load(dir) {
   return state;
 }
 function save() {
-  fs.writeFileSync(file + '.new', JSON.stringify(state, null, 1), { mode: 0o600 });
-  fs.renameSync(file + '.new', file);
+  // With the disk full the choice still holds until the service stops, and the last file is whole.
+  try {
+    fs.writeFileSync(file + '.new', JSON.stringify(state, null, 1), { mode: 0o600 });
+    fs.renameSync(file + '.new', file);
+  } catch (e) { console.log('state: ' + e.message); }
 }
 module.exports = { load, save, get: () => state };

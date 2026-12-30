@@ -33,7 +33,7 @@ def library(symbol):
     if symbol.startswith('TTF_'): return 'libSDL2_ttf-2.0.so.0'
     if symbol.startswith('gl'): return 'libGLESv2.so.2'
     if symbol.startswith('__aeabi'): return 'libgcc_s.so.1'
-    if symbol in ('expf', 'sinf', 'cosf', 'sqrtf'): return 'libm.so.6'
+    if symbol in ('expf', 'sinf', 'cosf', 'sqrtf', 'sin', 'fmod'): return 'libm.so.6'
     return 'libc.so.6'
 
 

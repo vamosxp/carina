@@ -48,6 +48,7 @@ The install script is `tools/install.sh`.
 - It puts a key filter first in `com.webos.surfacemanager.keyFilters`, for the Source and Settings buttons. If Carina doesn't open, LG's own does.
 - It links `/var/lib/webosbrew/init.d/50-carina`, which starts its service with the TV.
 - With a screen saver chosen, it mounts its own over LG's until the TV restarts.
+- When an app leaves the TV in FILMMAKER MODE, it puts your own picture mode back as you return to Home.
 - It keeps your choices in `/var/lib/carina`.
 
 Before removing it, run `node keyfilter.js off` in the app's `service` folder, then delete that link.

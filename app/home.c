@@ -11,8 +11,8 @@ int snprintf(char *, size_t, const char *, ...); int fflush(FILE *);
 size_t strlen(const char *); char *strchr(const char *, int); char *strrchr(const char *, int); int strcmp(const char *, const char *); int strncmp(const char *, const char *, size_t); void *memmove(void *, const void *, size_t);
 char *strdup(const char *); void *memset(void *, int, size_t); void *calloc(size_t, size_t); void *realloc(void *, size_t); void free(void *); char *strstr(const char *, const char *); int atoi(const char *); size_t fread(void *, size_t, size_t, FILE *); size_t fwrite(const void *, size_t, size_t, FILE *);
 int chdir(const char *); int access(const char *, int); int close(int);
-float expf(float); float sinf(float); float cosf(float); float sqrtf(float); float fabsf(float);
-long time(long *); struct tm { int sec, min, hour, mday, mon, year, wday, yday, isdst; long off; const char *zone; };
+float expf(float); float sinf(float); float cosf(float); float sqrtf(float); float fabsf(float); double fmod(double, double); double sin(double);
+long time(long *); int gettimeofday(long *, void *); struct tm { int sec, min, hour, mday, mon, year, wday, yday, isdst; long off; const char *zone; };
 struct tm *localtime(const long *); size_t strftime(char *, size_t, const char *, const struct tm *);
 int socket(int, int, int); int connect(int, const void *, u32); int send(int, const void *, size_t, int); int recv(int, void *, size_t, int);
 int setsockopt(int, int, int, const void *, u32);
@@ -26,7 +26,7 @@ typedef union { u32 type; struct { u32 type, ts, win, which; u8 state, repeat, p
 void *SDL_CreateThread(int (*)(void *), const char *, void *); void *SDL_CreateSemaphore(u32); int SDL_SemWait(void *); int SDL_SemPost(void *); void *SDL_RWFromConstMem(const void *, int); Surface *IMG_Load_RW(void *, int);
 int SDL_webOSCursorVisibility(int); int SDL_Init(u32); void SDL_Quit(void); const char *SDL_GetError(void); int SDL_SetHint(const char *, const char *);
 void *SDL_CreateWindow(const char *, int, int, int, int, u32); int SDL_GL_SetAttribute(int, int); void *SDL_GL_CreateContext(void *);
-void SDL_GL_SwapWindow(void *); int SDL_GL_SetSwapInterval(int); int SDL_PollEvent(Event *); int SDL_WaitEventTimeout(Event *, int);
+void SDL_GL_SwapWindow(void *); int SDL_GL_SetSwapInterval(int); int SDL_PollEvent(Event *); int SDL_WaitEventTimeout(Event *, int); void SDL_Delay(u32);
 unsigned long long SDL_GetPerformanceCounter(void); unsigned long long SDL_GetPerformanceFrequency(void);
 Surface *SDL_ConvertSurfaceFormat(Surface *, u32, u32); void SDL_FreeSurface(Surface *); void SDL_GetWindowSize(void *, int *, int *);
 Surface *IMG_Load(const char *); int TTF_Init(void); void *TTF_OpenFont(const char *, int);
@@ -49,7 +49,7 @@ void glDeleteTextures(int, const u32 *); const u8 *glGetString(u32);
 #define SH 1080.f
 #define EDGE 112.f
 #define ACTIVE_Y 470.f
-#define PX 1104.f /* the settings panel */
+#define PX 72.f /* the settings panel, at the left */
 #define PW 744.f
 enum { APP, INPUT, SHOW };
 
@@ -58,8 +58,15 @@ typedef struct { char *kind, *id, *title, *sub, *text, *pic; Tex img, label; flo
 typedef struct { int kind, n, col, dock; char *title; Tex head; Tile t[24]; float y, h, scroll, v, to; } Row;
 static Row rows[24];
 static Row chips; static int chipAt = -1; /* what is plugged in, over the dock's right end; chipAt: the one in focus, or none */
+static Row picks; /* what the Source key shows */
+/*
+ * Left alone for a minute, Home keeps only its sky: this is an OLED, and what stands still wears it.
+ * calm: how far all else has faded. Then the galaxy, dimmed, turns faster: spun is its turns so far, haste how much faster.
+ */
+#define CALM 60
+static float calm, haste; static double wall, touched, spun, stillAt;
 static int nrows, active, view; /* view: the row the page is at, which the pointer leaves alone */
-static float stackY, stackV, deep, now;
+static float stackY, stackV, deep; static double now; /* double: a float stops counting sixtieths after two days */
 static struct { float x, y, w, h, vx, vy, vw, vh; } lens;
 static u32 pSky, pGlass, pImg, pDisc, pStar, pBlur;
 static Tex sky, clouds, mid, mid2, soft, soft2, way, black, white;
@@ -184,7 +191,8 @@ static u32 canvas(Tex *t, int w, int h) {
   return f;
 }
 #define STARS 2600
-#define TURN 3600 /* seconds the galaxy takes to turn once */
+#define TURN 2400. /* seconds the galaxy takes to turn once, */
+#define FAST 480. /* and with nothing else on screen */
 static float chance(void) { static u32 x = 2463534242u; x ^= x << 13; x ^= x >> 17; x ^= x << 5; return (x >> 8) / 16777216.f; }
 static void loadSky(void) {
   static float star[STARS][4]; static const u8 one[2][4] = {{0, 0, 0, 255}, {255, 255, 255, 255}}; static const float quad[] = {0,0,0,1, 1,0,0,1, 0,1,0,1, 1,1,0,1};
@@ -201,9 +209,10 @@ static void loadSky(void) {
   fSky = canvas(&sky, 1920, 1080); fClouds = canvas(&clouds, 960, 540); fMid_ = canvas(&mid, 480, 270); fMid2 = canvas(&mid2, 480, 270); fSoft = canvas(&soft, 120, 68); fSoft2 = canvas(&soft2, 120, 68);
 }
 static void space(u32 p, int *L) {
+  float f;
   glUseProgram(p);
   if (!L[0]) { L[0] = 1; L[1] = U(p, "turn"); L[2] = U(p, "now"); }
-  glUniform1f(L[1], now / TURN - (int)(now / TURN)); glUniform1f(L[2], now);
+  f = fmod(spun, 1); glUniform1f(L[1], f); glUniform1f(L[2], fmod(now, 3600));
 }
 static void shrink(u32 to, Tex from, int w, int h, float px) {
   static int L[2];
@@ -212,23 +221,26 @@ static void shrink(u32 to, Tex from, int w, int h, float px) {
   glBindFramebuffer(0x8D40, to); glViewport(0, 0, w, h); glBindTexture(0x0DE1, from.id); glUniform4f(L[0], 0, SH, SW, -SH); glUniform2f(L[1], px / from.w, px / from.h); glDrawArrays(5, 0, 4);
 }
 static void drawSky(void) {
-  static int disc[3], stars[3], strip = -1;
+  static int disc[4], stars[4], strip = -1;
   glDisable(0x0BE2); glBindFramebuffer(0x8D40, fClouds); glViewport(0, 0, 960, 540);
-  /* A quarter of the clouds a frame, once all are there: they turn 0.03 px a frame, and are the dearest thing here. */
-  if (strip >= 0) { glEnable(0x0C11); glScissor(0, strip * 135, 960, 135); }
+  /* A quarter of the clouds a frame, once all are there: they turn 0.05 px a frame, and are the dearest thing here.
+     Half when they are alone and turn faster. */
+  if (strip >= 0) { int h = calm < 1 ? 135 : 270; glEnable(0x0C11); glScissor(0, strip * h % 540, 960, h); }
   strip = (strip + 1) % 4;
   space(pDisc, disc); glBindTexture(0x0DE1, way.id); glDrawArrays(5, 0, 4); glDisable(0x0C11);
   shrink(fSky, clouds, 1920, 1080, 0);
   glEnable(0x0BE2); glBlendFunc(1, 1);
   space(pStar, stars); glBindBuffer(0x8892, starBuf); glVertexAttribPointer(0, 4, 0x1406, 0, 0, NULL); glDrawArrays(0, 0, STARS);
   glBindBuffer(0x8892, quadBuf); glVertexAttribPointer(0, 4, 0x1406, 0, 0, NULL); glDisable(0x0BE2);
-  shrink(fMid2, sky, 480, 270, 1); shrink(fMid_, mid2, 480, 270, 1.5f); shrink(fMid2, mid, 480, 270, 2.5f); shrink(fMid_, mid2, 480, 270, 1.5f); shrink(fSoft2, mid, 120, 68, 1); shrink(fSoft, soft2, 120, 68, 1.5f); shrink(fSoft2, soft, 120, 68, 1.5f); shrink(fSoft, soft2, 120, 68, 2.5f);
+  if (calm < .99f) { /* no glass, no need */
+  shrink(fMid2, sky, 480, 270, 1); shrink(fMid_, mid2, 480, 270, 1.5f); shrink(fMid2, mid, 480, 270, 2.5f); shrink(fMid_, mid2, 480, 270, 1.5f); shrink(fSoft2, mid, 120, 68, 1); shrink(fSoft, soft2, 120, 68, 1.5f); shrink(fSoft2, soft, 120, 68, 1.5f); shrink(fSoft, soft2, 120, 68, 2.5f); }
   glBindFramebuffer(0x8D40, 0); glViewport(0, 0, 1920, 1080);
 }
 
 static void glass(float x, float y, float w, float h, float r, float lit, float frost, float bend, float fade) {
   float m = lit > .01f ? 44 : 1;
   static int L[12], got;
+  fade *= 1 - calm; if (fade < .004f) return;
   if (x > SW + m || (x >= hidden && x + w <= PX + PW) || x + w < -m || y > SH + m || y + h < -m) return;
   glUseProgram(pGlass);
   if (!got) { got = 1; L[0] = U(pGlass, "r"); L[1] = U(pGlass, "hs"); L[2] = U(pGlass, "R"); L[3] = U(pGlass, "lit"); L[4] = U(pGlass, "frost"); L[5] = U(pGlass, "bend");
@@ -240,6 +252,7 @@ static void glass(float x, float y, float w, float h, float r, float lit, float 
 }
 static void image(Tex t, float x, float y, float w, float h, float r, float alpha) {
   static int L[7], got; float want = w / h, have, cw = 1, ch = 1;
+  alpha *= 1 - calm;
   if (!t.id || alpha <= .004f || x > SW || (x >= hidden && x + w <= PX + PW) || x + w < 0 || y > SH || y + h < 0) return;
   have = (float)t.w / t.h;
   if (r > 0) { if (have > want) cw = want / have; else ch = have / want; }
@@ -347,6 +360,22 @@ static void readHead(char *s) {
 }
 /* The first app: Settings is before it. */
 static void goHome(void) { chipAt = -1; active = view = 0; rows[0].col = rows[0].n > 1 && !strcmp(rows[0].t[0].kind, "settings"); rows[0].to = 0; }
+/* Where the focus was, for when the TV ends the app under another one. In /tmp, so that a restart begins at the top. */
+#define PLACE "/tmp/carina.place"
+static void keepPlace(void) {
+  FILE *f; if (!nrows || !(f = fopen(PLACE, "w"))) return;
+  fprintf(f, "%d|%d|%s|%s", active, view, rows[active].t[rows[active].col].kind, rows[active].t[rows[active].col].title); fclose(f);
+}
+static float centred(Row *r);
+static void findPlace(void) {
+  char s[500], *p[4]; int n, i, a; FILE *f = fopen(PLACE, "r");
+  if (!f) return;
+  n = fread(s, 1, sizeof s - 1, f); s[n] = 0; fclose(f); fields(s, p, 4); a = atoi(p[0]);
+  if (a < 0 || a >= nrows) return;
+  for (i = 0; i < rows[a].n; i++) if (!strcmp(rows[a].t[i].kind, p[2]) && !strcmp(rows[a].t[i].title, p[3])) {
+    active = a; view = atoi(p[1]) ? a : 0; rows[a].col = i; rows[a].to = rows[a].scroll = centred(&rows[a]); return;
+  }
+}
 /* A tile that was there before keeps its picture, rather than have it read and uploaded again. */
 static void keepPicture(Tile *t, Row *old, int n) {
   int i, k;
@@ -363,6 +392,17 @@ static void spreadChips(void) {
   int i; float x = SW - 72;
   for (i = chips.n - 1; i >= 0; i--) { Tile *t = &chips.t[i]; t->w = 18 + 30 + 12 + t->label.w + 22; x -= t->w; t->x = x; x -= 12; }
 }
+static struct { int on, at, brief; char want[160]; Tex about; int aboutOf; float in, inV, x, vx, w, vw, still; } picker;
+static float pickX, pickW, pickRoom; /* the pill, and the most a name in it takes */
+static Tex fit(void *font, const char *s, float max);
+static void spreadPicks(void) {
+  int i; float x = 14; pickRoom = picks.n ? 1720 / picks.n - 116 : 0; if (pickRoom > 300) pickRoom = 300;
+  for (i = 0; i < picks.n; i++) { Tile *t = &picks.t[i]; if (t->label.w > pickRoom) drop(&t->label); if (!t->label.id) t->label = fit(fSmall, t->title, pickRoom); t->w = 26 + 40 + 14 + (t->label.w > pickRoom ? pickRoom : t->label.w) + 30; t->x = x; x += t->w + 6; }
+  pickW = x + 8; pickX = (SW - pickW) / 2; picker.aboutOf = -1;
+  for (i = 0; *picker.want && i < picks.n; i++) if (!strcmp(picks.t[i].id, picker.want)) { picker.at = i; *picker.want = 0; }
+  if (!picker.brief) *picker.want = 0; /* a new source may take a moment to be listed */
+  if (picker.at >= picks.n) picker.at = picks.n ? picks.n - 1 : 0;
+}
 static void dropRow(Row *r) {
   int k; Tile *t;
   free(r->title); drop(&r->head);
@@ -370,22 +410,37 @@ static void dropRow(Row *r) {
 }
 static void fill(Tile *t, char **p) { t->kind = strdup(p[1]); t->id = strdup(p[2]); t->title = strdup(p[3]); t->sub = strdup(p[4]); t->text = strdup(p[6]); t->pic = strdup(p[5]); }
 static void fetchPicture(Tile *t, int row, int k) { Job *j; if (*t->pic && !t->img.id && (j = ask(&pictures, IMAGE, t->pic))) { j->row = row; j->tile = k; go(&pictures, j); } }
+/* A picture that did not come, as with the service still starting, is asked for again, less and less often. */
+static double lostAt = -1; static float lostWait = 1.5f;
+static void retry(void) {
+  int i, k;
+  if (lostAt < 0 || now - lostAt < lostWait || pictures.take != pictures.put) return;
+  lostAt = -1; if (lostWait < 60) lostWait *= 2;
+  for (i = 0; i < nrows; i++) for (k = 0; k < rows[i].n; k++) fetchPicture(&rows[i].t[k], i, k);
+  for (k = 0; k < chips.n; k++) fetchPicture(&chips.t[k], -1, k);
+  for (k = 0; k < picks.n; k++) fetchPicture(&picks.t[k], -2, k);
+}
 /* New rows, with the focus left on what it was on. */
 static void readRows(char *s) {
   char *line, *next, *p[7], *was = nrows ? strdup(rows[active].title) : NULL, *on = nrows ? strdup(rows[active].t[rows[active].col].title) : NULL;
-  Row *r = NULL; Tile *t; int i, k, same = 0, wasActive = active; float y = 0; static Row old[24], oldChips; int nold = nrows; char *chip = chipAt >= 0 ? strdup(chips.t[chipAt].id) : NULL;
-  oldChips = chips; memset(&chips, 0, sizeof chips); chipAt = -1;
+  Row *r = NULL; Tile *t; int i, k, same = 0, wasActive = active; float y = 0; static Row old[24], oldChips, oldPicks; int nold = nrows; char *chip = chipAt >= 0 ? strdup(chips.t[chipAt].id) : NULL;
+  if (!*picker.want && picks.n) snprintf(picker.want, sizeof picker.want, "%s", picks.t[picker.at].id);
+  oldPicks = picks; memset(&picks, 0, sizeof picks); oldChips = chips; memset(&chips, 0, sizeof chips); chipAt = -1;
   for (i = 0; i < nold; i++) old[i] = rows[i];
-  memset(rows, 0, sizeof rows); nrows = 0; gen++;
+  memset(rows, 0, sizeof rows); nrows = 0; gen++; lostWait = 1.5f;
   for (line = s; line && *line; line = next) {
     if ((next = strchr(line, '\n'))) *next++ = 0;
     fields(line, p, 7);
     if (!strcmp(p[0], "row") && nrows < 24) {
+      if (nrows && !rows[nrows - 1].n) { dropRow(&rows[--nrows]); memset(&rows[nrows], 0, sizeof *rows); } /* an empty one has nothing to stand on */
       r = &rows[nrows++]; r->kind = p[1][0] == 'i' ? INPUT : p[1][0] == 's' ? SHOW : APP; r->title = strdup(p[2]); r->dock = nrows == 1; r->head = text(fSmall, p[2], 0);
     } else if (r && !strcmp(p[0], "tile") && r->n < 24) {
       t = &r->t[r->n]; fill(t, p); keepPicture(t, old, nold);
       if (!t->label.id && (source(t) || !*p[5])) t->label = text(fSmall, t->title, 0);
       fetchPicture(t, nrows - 1, r->n++);
+    } else if (!strcmp(p[0], "source") && picks.n < 8) {
+      t = &picks.t[picks.n]; fill(t, p); keepPicture(t, &oldPicks, 1);
+      fetchPicture(t, -2, picks.n++);
     } else if (!strcmp(p[0], "chip") && chips.n < 6) {
       t = &chips.t[chips.n]; fill(t, p); keepPicture(t, &oldChips, 1);
       if (!t->label.id) t->label = text(fTiny, t->text, 0);
@@ -394,18 +449,18 @@ static void readRows(char *s) {
       fetchPicture(t, -1, chips.n++);
     }
   }
-  spreadChips(); dropRow(&oldChips); free(chip);
+  spreadChips(); dropRow(&oldChips); spreadPicks(); dropRow(&oldPicks); free(chip);
   while (nrows && !rows[nrows - 1].n) nrows--;
   active = 0;
   for (i = 0; i < nrows; i++) {
     r = &rows[i]; spread(r); r->h = r->kind == SHOW ? 286 : 148; r->y = y; y += r->h + (r->dock ? 106 : 88);
-    if (i < nold && i < 24) { r->scroll = r->to = old[i].to; r->col = old[i].col < r->n ? old[i].col : r->n - 1; }
+    if (i < nold && i < 24) { r->scroll = r->to = old[i].to; r->col = old[i].col < 0 ? 0 : old[i].col < r->n ? old[i].col : r->n - 1; }
     if (was && !same && (i == wasActive ? r->dock || !strcmp(r->title, was) : !strcmp(r->title, was))) {
       for (k = 0; k < r->n; k++) if (!strcmp(r->t[k].title, on)) { active = i; r->col = k; same = 1; }
     }
   }
   if (!same && wasActive < nrows) active = wasActive;
-  if (!nold && nrows) goHome();
+  if (!nold && nrows) { goHome(); findPlace(); }
   if (view >= nrows) view = active;
   heroRow = -1;
   for (i = 0; i < nold; i++) dropRow(&old[i]);
@@ -438,8 +493,8 @@ static void collect(void) {
   if (j->state == 2) {
     Surface *s = j->out; pictures.take++;
     if (j->gen == gen) {
-      Tile *t = j->row < 0 ? &chips.t[j->tile] : &rows[j->row].t[j->tile];
-      if (s) t->img = upload(s->w, s->h, s->pixels); else if (!t->label.id) t->label = text(fSmall, t->title, 0);
+      Tile *t = j->row == -2 ? &picks.t[j->tile] : j->row < 0 ? &chips.t[j->tile] : &rows[j->row].t[j->tile];
+      if (s) t->img = upload(s->w, s->h, s->pixels); else { lostAt = now; if (!t->label.id) t->label = text(fSmall, t->title, 0); }
     }
     if (s) SDL_FreeSurface(s);
     j->out = NULL; j->state = 0;
@@ -447,7 +502,7 @@ static void collect(void) {
 }
 
 static Tex hero[4], arrow, ways[4]; /* ways: left, up, right, down */
-static float heroIn, moved;
+static float heroIn; static double moved;
 /* text() cut to a width, at a word. */
 static Tex fit(void *font, const char *s, float max) {
   char b[400], *p; Tex t = text(font, s, 0);
@@ -476,7 +531,7 @@ static float centred(Row *r) {
 typedef struct { char type; char *id, *title, *shown, *raw, *desc, *opts; int min, max, off; Tex a, b; } Item;
 static struct {
   int open, n, at, depth, loading, wait, held; char *text, *title; Item item[72]; Tex head, about, says; int aboutOf;
-  struct { char page[200]; int at; } was[6]; float in, inV, y, yV, scroll, scrollV, saysAt, setAt; Item *set; const char *owner;
+  struct { char page[200]; int at; } was[6]; float in, inV, y, yV, scroll, scrollV; double saysAt, setAt; Item *set; const char *owner;
 } panel;
 static int turn; /* counts pages asked for: an answer to an older one is let go */
 static char ownerId[200];
@@ -583,14 +638,6 @@ static void change(Item *t, const char *raw, const char *shown) {
   if (panel.set && panel.set != t) sendSet();
   raw = strdup(raw); free(t->raw); t->raw = (char *)raw; drop(&t->b); t->shown = (char *)shown; panel.set = t; panel.setAt = now;
 }
-/* A choice's option d further on. */
-static void cycle(Item *t, int d) {
-  char *line = t->opts, *p[3], one[256], *all[80]; int n = 0, at = 0, i;
-  while (line && *line && n < 80) { all[n] = line; if (!strncmp(line + 4, t->raw, strlen(t->raw)) && line[4 + strlen(t->raw)] == '|') at = n; n++; if ((line = strchr(line, '\n'))) line++; }
-  i = at + d; if (!n || i < 0 || i >= n) return;
-  snprintf(one, sizeof one, "%.*s", (int)(strchr(all[i], '\n') ? strchr(all[i], '\n') - all[i] : 250), all[i]); fields(one, p, 3);
-  { static char names[8][200]; static int k; k = (k + 1) & 7; snprintf(names[k], 200, "%s", p[2]); change(t, p[1], names[k]); }
-}
 static void act(Item *t) {
   Job *j; char id[300], v[300];
   if (t->off) { say(t->desc); return; }
@@ -603,20 +650,22 @@ static void act(Item *t) {
     quoted(id, panel.owner); quoted(v, t->id); j->gen = turn; snprintf(j->body, sizeof j->body, "{\"id\":\"%s\",\"value\":\"%s\"}", id, v); go(&quick, j); back();
   }
 }
+static int repeated; /* the key now handled is one held down */
+/* Right opens what has an arrow and Left goes back, but on a slider or a switch, which they set. */
+#define OPENS(t) ((t)->type == 'p' || (t)->type == 'c' || (t)->type == 't')
 static void panelKey(int code) {
   Item *t = &panel.item[panel.at]; char v[16]; int x;
   if (typing.on) { typeKey(code); return; }
-  if (code == 482 || code == 41) { back(); return; }
+  if (code == 482 || code == 41 || (code == 80 && !repeated && (!panel.n || panel.loading))) { back(); return; }
   if (!panel.n || panel.loading) return;
   if (code == 81 && panel.at < panel.n - 1) panel.at++;
   else if (code == 82 && panel.at) panel.at--;
   else if (code == 40 || code == 88) act(t);
   else if (code == 79 || code == 80) {
     int d = code == 79 ? 1 : -1;
-    if (t->type != 'n' && t->type != 'c' && t->type != 's') { if (d < 0) back(); return; }
+    if (t->type != 'n' && t->type != 's') { if (repeated) return; if (d < 0) back(); else if (OPENS(t)) act(t); return; }
     if (t->off) { say(t->desc); return; }
-    if (t->type == 'c') cycle(t, d);
-    else if (t->type == 's') change(t, d > 0 ? "on" : "off", "");
+    if (t->type == 's') change(t, d > 0 ? "on" : "off", "");
     else {
       /* Held, it goes by fives, or a slider of a hundred takes ten seconds. */
       panel.held = now - panel.setAt < .25f ? panel.held + 1 : 0; if (panel.held > 8 && t->max - t->min > 40) d *= 5;
@@ -626,7 +675,7 @@ static void panelKey(int code) {
 }
 #define ROW 82.f
 #define TOP 188.f
-#define BOTTOM 862.f
+#define BOTTOM 844.f /* eight whole rows */
 static int panelPoint(float x, float y) {
   int i = (int)((y - TOP + panel.scroll) / ROW);
   if (x < PX) return 0;
@@ -636,16 +685,18 @@ static int panelPoint(float x, float y) {
 }
 static void panelStep(float dt) {
   float to = panel.at * ROW - (BOTTOM - TOP) / 2 + ROW / 2, max = panel.n * ROW - (BOTTOM - TOP); to = to < 0 || max < 0 ? 0 : to > max ? max : to;
-  spring(&panel.in, &panel.inV, panel.open, 11, dt); spring(&panel.y, &panel.yV, panel.at * ROW, 22, dt); spring(&panel.scroll, &panel.scrollV, to, 14, dt);
+  spring(&panel.in, &panel.inV, panel.open, 11, dt); 
+  /* Both alike, or the lens leaves its row while the list runs. */
+  spring(&panel.y, &panel.yV, panel.at * ROW, 20, dt); spring(&panel.scroll, &panel.scrollV, to, 20, dt);
   if (panel.set && now - panel.setAt > .3f) sendSet();
   if (!panel.open && panel.in < .002f && panel.n) clearPage();
 }
 static void panelDraw(void) {
-  float x = PX + (1 - panel.in) * 860, f = panel.in, y, v; int i, made = 0; Item *t;
+  float x = PX - (1 - panel.in) * 860, f = panel.in, y, v; int i, made = 0; Item *t;
   if (f < .004f) return;
-  hidden = 9999; veil = .80f; glass(x, 44, PW, 992, 48, .5f, .84f, 90, 1); veil = 1;
+  hidden = 9999; veil = .42f; glass(x, 44, PW, 992, 48, .5f, 1, 90, 1); veil = 1;
   label(panel.head, x + 48, 84, 1); if (typing.on) { typeDraw(x); return; } v = panel.loading ? .45f : 1;
-  if (panel.n) { y = TOP + panel.y - panel.scroll; glass(x + 22, y + 3, PW - 44, ROW - 6, 26, .9f, .92f, 30, v); }
+  if (panel.n) { y = TOP + panel.y - panel.scroll; y = y < TOP ? TOP : y > BOTTOM - ROW ? BOTTOM - ROW : y; glass(x + 22, y + 3, PW - 44, ROW - 6, 26, .9f, .92f, 30, v); }
   for (i = 0; i < panel.n; i++) {
     float a, ty, rx = x + PW - 50; t = &panel.item[i]; y = TOP + i * ROW - panel.scroll;
     if (y < TOP - ROW || y > BOTTOM) continue;
@@ -663,7 +714,7 @@ static void panelDraw(void) {
       float k = t->max > t->min ? (float)(atoi(t->raw) - t->min) / (t->max - t->min) : 0;
       label(t->b, rx - t->b.w, ty, a * .9f); image(white, x + 50, y + 59, PW - 100, 4, 0, a * .16f); image(white, x + 50, y + 59, (PW - 100) * k, 4, 0, a * .92f);
     } else if (t->type == 'v') { if (!strcmp(t->raw, "on")) image(white, rx - 14, y + ROW / 2 - 7, 14, 14, 7, a); }
-    else { float w = t->b.w > 250 ? 250 : t->b.w; if (t->b.id) image(t->b, (int)(rx - w), (int)(y + (ROW - t->b.h * w / t->b.w) / 2), w, t->b.h * w / t->b.w, 0, a * .74f); if (t->type == 'p') label(arrow, rx - arrow.w, y + (ROW - arrow.h) / 2, a * .6f); }
+    else { float w = t->b.w > 224 ? 224 : t->b.w; if (OPENS(t)) { label(arrow, rx - arrow.w, y + (ROW - arrow.h) / 2, a * .6f); rx -= arrow.w + 14; } if (t->b.id) image(t->b, (int)(rx - w), (int)(y + (ROW - t->b.h * w / t->b.w) / 2), w, t->b.h * w / t->b.w, 0, a * .74f); }
   }
   if (panel.n && panel.aboutOf != panel.at && made < 3) { panel.aboutOf = panel.at; drop(&panel.about); panel.about = text(fBody, panel.item[panel.at].desc, 640); }
   image(white, x + 50, 878, PW - 100, 1, 0, .14f);
@@ -768,7 +819,7 @@ static void carryKey(int code) {
 static int holding; static float heldAt;
 static void key(int code);
 static void pressed(int code) {
-  if ((code == 40 || code == 88) && !panel.open && !arranging) { if (!holding) { holding = 1; heldAt = now; } }
+  if ((code == 40 || code == 88) && !panel.open && !arranging && !picker.on) { if (!holding) { holding = 1; heldAt = now; } }
   else { holding = 0; key(code); }
 }
 /* Another app has the keys, so none will come to put a tile down. */
@@ -781,8 +832,66 @@ static void chipKey(int code) {
   else if (code == 482 || code == 41) goHome();
   else if (code == 40 || code == 88) openTile(&chips.t[chipAt]);
 }
+/* The Source key's pill, up from below. brief: for a source just plugged in, which only OK switches to. */
+static void openPicker(const char *id) {
+  int i; if (panel.open) { sendSet(); panel.open = typing.on = 0; panel.depth = 0; turn++; }
+  if (picker.on && !id) { picker.at = picks.n ? (picker.at + 1) % picks.n : 0; picker.still = now; return; }
+  letGo(); picker.on = 1; picker.still = now; picker.brief = id != NULL; picker.at = 0; snprintf(picker.want, sizeof picker.want, "%s", id ? id : "");
+  for (i = 0; id && i < picks.n; i++) if (!strcmp(picks.t[i].id, id)) { picker.at = i; *picker.want = 0; }
+  if (picks.n) { Tile *t = &picks.t[picker.at]; picker.x = t->x; picker.w = t->w; picker.vx = picker.vw = 0; }
+  again = asking; refresh();
+}
+static void pickKey(int code) {
+  picker.still = now;
+  if (code == 79 || code == 80) *picker.want = 0;
+  if (code == 79 && picker.at < picks.n - 1) picker.at++;
+  else if (code == 80 && picker.at) picker.at--;
+  else if (code == 482 || code == 41) picker.on = 0;
+  else if ((code == 40 || code == 88) && picks.n && !*picker.want) { picker.on = 0; openTile(&picks.t[picker.at]); }
+}
+static void pickStep(float dt) {
+  Tile *t = &picks.t[picker.at];
+  if (picker.on && now - picker.still > (!picks.n ? 1.5f : picker.brief ? 12 : 8)) picker.on = 0;
+  spring(&picker.in, &picker.inV, picker.on, 15, dt);
+  spring(&picker.x, &picker.vx, t->x, 24, dt); spring(&picker.w, &picker.vw, t->w, 24, dt);
+}
+#define PICK_Y 930.f
+#define PICK_H 90.f
+static void pickDraw(void) {
+  float f = picker.in, y = PICK_Y + (1 - f) * 190, sx = fabsf(picker.vx) * .008f, w; int i; Tile *t;
+  if (f < .004f || !picks.n) return;
+  if (sx > 30) sx = 30;
+  glass(pickX, y, pickW, PICK_H, PICK_H / 2, 0, .30f, 70, 1);
+  w = picker.w + sx; glass(pickX + picker.x - sx / 2, y + 11 + sx * .06f, w, 68 - sx * .12f, 34 - sx * .06f, 1, 0, 62, 1);
+  for (i = 0; i < picks.n; i++) { t = &picks.t[i]; image(t->img, pickX + t->x + 26, y + 25, 40, 40, 0, i == picker.at ? 1 : .8f); { float lw = t->label.w > pickRoom ? pickRoom : t->label.w, lh = t->label.w ? t->label.h * lw / t->label.w : 0; image(t->label, (int)(pickX + t->x + 80), (int)(y + (PICK_H - lh) / 2), lw, lh, 0, i == picker.at ? 1 : .8f); } }
+  if (picker.aboutOf != picker.at) { picker.aboutOf = picker.at; drop(&picker.about); picker.about = text(fBody, picks.t[picker.at].sub, 900); }
+  label(picker.about, (SW - picker.about.w) / 2, y - 48, .8f * f);
+}
+/* What the remote's keys and a new source ask for comes through the service, on a thread that waits for it. */
+static volatile int onShow = 1, toldAt; static char told[200];
+static int listen_(void *arg) {
+  (void)arg;
+  for (;;) {
+    int n; char *d;
+    if (!onShow || toldAt) { SDL_Delay(30); continue; }
+    d = request("/wait", NULL, &n);
+    if (!d) SDL_Delay(1000);
+    else if (*d) { snprintf(told, sizeof told, "%s", d); __sync_synchronize(); toldAt = 1; }
+    free(d);
+  }
+  return 0;
+}
+static void hear(void) {
+  if (!toldAt) return;
+  touched = now;
+  if (!strcmp(told, "sources")) openPicker(NULL);
+  else if (!strncmp(told, "new|", 4)) { if (!panel.open) openPicker(told + 4); }
+  else if (!strcmp(told, "settings")) { picker.on = 0; if (panel.open) { sendSet(); panel.open = typing.on = 0; panel.depth = 0; turn++; } else { letGo(); panel.depth = 0; turnTo("root"); } }
+  __sync_synchronize(); toldAt = 0;
+}
 static void key(int code) {
   Row *r = &rows[active];
+  if (picker.on) { pickKey(code); return; }
   if (panel.open) { panelKey(code); return; }
   if (!nrows) return;
   if (arranging) { carryKey(code); return; }
@@ -805,6 +914,7 @@ static void key(int code) {
 /* The Magic Remote's pointer takes the focus, and moves nothing from under itself. */
 static int point(float x, float y) {
   int i, k; Row *r; Tile *t; float up;
+  if (picker.on) { for (i = 0; i < picks.n; i++) if (y >= PICK_Y && y <= PICK_Y + PICK_H && x >= pickX + picks.t[i].x && x <= pickX + picks.t[i].x + picks.t[i].w) { if (picker.at != i) picker.still = now; picker.at = i; return 1; } return 0; }
   if (panel.open) return panelPoint(x, y);
   up = 748 - stackY + CHIP_Y;
   if (!view && !arranging && y >= up && y <= up + CHIP_H) for (k = 0; k < chips.n; k++) if (x >= chips.t[k].x && x <= chips.t[k].x + chips.t[k].w) { if (chipAt != k) moved = now; chipAt = k; return 1; }
@@ -829,13 +939,28 @@ static void drawClock(void) {
 
 /* 1 while another window has the keys over this one, such as the input picker: the rows and the title make way for it. */
 static int covered; static float away, lifted, owed;
+static void pointer(int on);
+/* Where the galaxy is, for the screen saver (saver/saver.qml) to go on from: its turns at the clock's zero, and since when. */
+static int told_;
+static void tellSaver(void) {
+  FILE *f = fopen("/tmp/carina.turn", "w"); if (!f) return;
+  fprintf(f, "%.6f %.0f\n", fmod(spun, 1) - fmod(wall / FAST, 1), stillAt); fclose(f);
+}
+/* What stands still in it, the core, dims for as long as nobody is there. */
+static float rest(void) { float t = (wall - stillAt) / 600; return .6f - .25f * (t < 0 ? 0 : t > 1 ? 1 : t); }
 static void step(float dt) {
   Row *r = &rows[active]; Tile *t = &r->t[r->col]; float to, k; int i, j;
-  panelStep(dt);
+  int still = now - touched > CALM;
+  if (still && calm < .01f) pointer(0);
+  calm += (still - calm) * (1 - expf((still ? -1.2f : -9) * dt)); if (!still && calm < .004f) calm = 0; if (still && calm > .996f) calm = 1;
+  if (still && calm < .5f) stillAt = wall;
+  haste += (still - haste) * (1 - expf(-dt / 2.5f)); if (!still && haste < .004f) haste = 0;
+  if (!still) told_ = 0; else if (haste > .996f && !told_) { haste = 1; told_ = 1; tellSaver(); }
+  panelStep(dt); pickStep(dt);
   if (!nrows) return;
   spring(&stackY, &stackV, view ? 748 + rows[view].y - ACTIVE_Y : 0, 13, dt);
   deep += ((view ? 1 : 0) - deep) * (1 - expf(-9 * dt)); dim = 1 - .62f * deep;
-  away += (covered - away) * (1 - expf(-12 * dt));
+  away += ((covered || (picker.on && picks.n)) - away) * (1 - expf(-12 * dt));
   heroIn += (1 - heroIn) * (1 - expf(-10 * dt));
   for (i = 0; i < nrows; i++) {
     spring(&rows[i].scroll, &rows[i].v, rows[i].to, 15, dt);
@@ -886,7 +1011,7 @@ static void draw(void) {
   drawSky(); veil = 1 - .5f * panel.in; hidden = panel.in > .97f ? PX : 9999; /* what the panel is all over need not be drawn */
   glUseProgram(pSky);
   { static int L[2]; if (!L[0]) { L[0] = U(pSky, "r"); L[1] = U(pSky, "dim"); }
-    glBindTexture(0x0DE1, sky.id); glUniform4f(L[0], 0, 0, SW, SH); glUniform1f(L[1], dim * veil); glDrawArrays(5, 0, 4); }
+    glBindTexture(0x0DE1, sky.id); glUniform4f(L[0], 0, 0, SW, SH); glUniform1f(L[1], (dim * veil + (rest() - dim * veil) * calm)); glDrawArrays(5, 0, 4); }
   glEnable(0x0BE2); glBlendFunc(1, 0x0303);
   for (i = 0; i < nrows; i++) {
     r = &rows[i]; up = top + r->y;
@@ -928,7 +1053,7 @@ static void draw(void) {
   f = heroIn * (1 - away);
   label(hero[0], EDGE, y - 0, .75f * f); label(hero[1], EDGE - 4, y + 28 + s, f); label(hero[2], EDGE, y + 138 + s, .85f * f);
   label(hero[3], 960, 246, .72f * f * deep);
-  panelDraw();
+  pickDraw(); panelDraw();
 }
 
 /* With a file named "bench" beside it, it presses its own keys and writes how long each frame took. */
@@ -941,10 +1066,13 @@ static void report(const char *what) {
   fflush(logf); nms = 0;
 }
 static void bench(void) {
+  if (benching == 2) { if (calm == 1) { report("fading"); benching = 3; } return; }
+  if (benching == 3) { if (nms > 600) { report("calm"); benching = 0; fprintf(logf, "done\n"); fflush(logf); } return; }
   static const u8 keys[] = {79,79,79,79,79,80,80,80,80,80, 81,81,81,81,81,82,82,82,82,82, 80,40,81,81,81,81,82,82,40,81,81,81,81,81,81,81}; static int at = -1; static float next = 3; 
   if (!nrows || pictures.take != pictures.put) { next = now + 2; nms = 0; return; }
   if (now < next) return;
-  if (at < 0) report("idle"); else if (at == 10) report("across"); else if (at == 20) report("down"); else if (at == 36) { report("settings"); benching = 0; fprintf(logf, "done\n"); fflush(logf); return; }
+  if (at < 0) report("idle"); else if (at == 10) report("across"); else if (at == 20) report("down"); else if (at == 36) { report("settings"); benching = 2; touched = now - CALM - 1; return; }
+  if (at < 0 || at == 20) { active = view = rows[0].col = 0; rows[0].to = 0; chipAt = -1; } /* on Settings, or OK would open an app */
   at = at < 0 ? 0 : at; key(keys[at++]); next = now + (at == 22 || at == 29 ? 2.5f : .3f);
 }
 
@@ -959,8 +1087,11 @@ static int aimed(int x, int y) {
   pointer(1); return 1;
 }
 
+/* 1 where it only brings Home back: nobody aims at what they can't see. */
+static int woke(void) { int was = now - touched > CALM && calm > .3f; touched = now; return was; }
+
 int main(int argc, char **argv) {
-  void *win; Event e; int run = 1, shown = 1, w = 0, h = 0; double last, f, asked = 0;
+  void *win; Event e; int run = 1, shown = 1, w = 0, h = 0; double last, f, begun, asked = 0;
   char dir[256], *p; FILE *wf;
   snprintf(dir, sizeof dir, "%s", argv[0]); if ((p = strrchr(dir, '/'))) { *p = 0; chdir(dir); }
   logf = fopen("home.log", "w"); if (!logf) logf = fopen("/tmp/carina.log", "w"); if (!logf) logf = fopen("/dev/null", "w");
@@ -977,33 +1108,34 @@ int main(int argc, char **argv) {
   pSky = program(VS, FS_SKY); pGlass = program(VS, FS_GLASS); pImg = program(VS, FS_IMG); pDisc = program(VS_DISC, FS_DISC); pStar = program(VS_STAR, FS_STAR); pBlur = program(VS, FS_BLUR);
   glEnableVertexAttribArray(0); loadSky(); arrow = text(fMid, "\xE2\x80\xBA", 0);
   { static const char *const to[4] = {"\xE2\x86\x90", "\xE2\x86\x91", "\xE2\x86\x92", "\xE2\x86\x93"}; for (w = 0; w < 4; w++) ways[w] = text(fSmall, to[w], 0); }
-  pictures.sem = SDL_CreateSemaphore(0); calls.sem = SDL_CreateSemaphore(0); quick.sem = SDL_CreateSemaphore(0); SDL_CreateThread(worker, "quick", &quick); SDL_CreateThread(worker, "pictures", &pictures); SDL_CreateThread(worker, "calls", &calls);
+  pictures.sem = SDL_CreateSemaphore(0); calls.sem = SDL_CreateSemaphore(0); quick.sem = SDL_CreateSemaphore(0); SDL_CreateThread(worker, "quick", &quick); SDL_CreateThread(worker, "pictures", &pictures); SDL_CreateThread(worker, "calls", &calls); SDL_CreateThread(listen_, "listen", NULL);
   /* The last scene at once, then the server's. */
   if ((wf = fopen("scene.txt", "r"))) { static char was[65536]; was[fread(was, 1, sizeof was - 1, wf)] = 0; fclose(wf); readScene(was); }
   refresh();
   benching = !access("bench", 0);
   lens.x = EDGE + 132; lens.y = 74; lens.w = 282; lens.h = 166;
-  f = (double)SDL_GetPerformanceFrequency(); last = SDL_GetPerformanceCounter() / f;
+  f = (double)SDL_GetPerformanceFrequency(); last = SDL_GetPerformanceCounter() / f; { long tv[2] = {0, 0}; gettimeofday(tv, NULL); begun = tv[0] + tv[1] / 1e6 - last; }
   while (run) {
     double t; float dt;
     while (shown ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, 1000)) {
       if (e.type == 0x100) run = 0;
-      else if (e.type == 0x103 || e.type == 0x104) { shown = 0; letGo(); if (nrows) goHome(); panel.open = typing.on = 0; }
-      else if (e.type == 0x105 || e.type == 0x106) { shown = 1; last = SDL_GetPerformanceCounter() / f; asked = 0; }
-      else if (e.type == 0x200 && (e.window.event == 2 || e.window.event == 7)) { shown = 0; letGo(); }   /* hidden, minimised */
-      else if (e.type == 0x200 && e.window.event == 13) { covered = 1; letGo(); } /* the keys went elsewhere */
-      else if (e.type == 0x200 && (e.window.event == 1 || e.window.event == 9 || e.window.event == 12)) { shown = 1; covered = 0; pointer(0); last = SDL_GetPerformanceCounter() / f; asked = 0; }
-      else if (e.type == 0x300) { if (!e.key.repeat && e.key.scancode > 0) { fprintf(logf, "key %d\n", e.key.scancode); fflush(logf); } pointer(0); if (!e.key.repeat || (e.key.scancode != 40 && e.key.scancode != 88)) pressed(e.key.scancode); }
+      else if (e.type == 0x103 || e.type == 0x104) { shown = 0; letGo(); keepPlace(); panel.open = typing.on = picker.on = 0; }
+      else if (e.type == 0x105 || e.type == 0x106) { shown = 1; touched = now; last = SDL_GetPerformanceCounter() / f; asked = 0; }
+      else if (e.type == 0x200 && (e.window.event == 2 || e.window.event == 7)) { shown = 0; letGo(); keepPlace(); picker.on = 0; }   /* hidden, minimised */
+      else if (e.type == 0x200 && e.window.event == 13) { covered = 1; letGo(); keepPlace(); } /* the keys went elsewhere */
+      else if (e.type == 0x200 && (e.window.event == 1 || e.window.event == 9 || e.window.event == 12)) { shown = 1; covered = 0; touched = now; pointer(0); last = SDL_GetPerformanceCounter() / f; asked = 0; }
+      else if (e.type == 0x300) { if (!e.key.repeat && e.key.scancode > 0) { fprintf(logf, "key %d\n", e.key.scancode); fflush(logf); } pointer(0); repeated = e.key.repeat; if (woke()) continue; if (!e.key.repeat || (e.key.scancode != 40 && e.key.scancode != 88)) pressed(e.key.scancode); }
       else if (e.type == 0x301) { if (e.key.scancode == 40 || e.key.scancode == 88) released(); }
-      else if (e.type == 0x400) { if (aimed(e.motion.x, e.motion.y)) point(e.motion.x, e.motion.y); }
-      else if (e.type == 0x401) { pointer(1); if (e.button.button == 1 && point(e.button.x, e.button.y)) pressed(40); }
+      else if (e.type == 0x400) { if (aimed(e.motion.x, e.motion.y) && !woke()) point(e.motion.x, e.motion.y); }
+      else if (e.type == 0x401) { pointer(1); if (!woke() && e.button.button == 1 && point(e.button.x, e.button.y)) pressed(40); }
       else if (e.type == 0x402) { if (e.button.button == 1) released(); }
-      else if (e.type == 0x403 && e.wheel.y) key(e.wheel.y < 0 ? 81 : 82);
+      else if (e.type == 0x403 && e.wheel.y && !woke()) key(e.wheel.y < 0 ? 81 : 82);
     }
-    if (!shown) continue;
-    t = SDL_GetPerformanceCounter() / f; dt = (float)(t - last); last = t;
+    onShow = shown;
+    if (!shown) { toldAt = 0; continue; } /* or it would open on the way back */
+    t = SDL_GetPerformanceCounter() / f; dt = (float)(t - last); last = t; { double was = wall; wall = begun + t; if (was) spun += (wall - was) * (1 / TURN + (1 / FAST - 1 / TURN) * haste); }
     if (t - asked > 20 || (!nrows && t - asked > 3)) { asked = t; refresh(); }
-    collect(); quick_();
+    collect(); retry(); quick_(); hear();
     if (benching && nms < 4000 && now > 1) ms[nms++] = dt * 1000;
     if (dt > .05f) dt = .05f;
     /* The compositor lets go of a frame some ms early or late while it still shows for a sixtieth: motion goes by whole sixtieths. */

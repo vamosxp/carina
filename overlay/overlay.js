@@ -40,38 +40,44 @@
   }
 
   /* Sources */
-  var list = [], at = 0;
+  var list = [], at = 0, moved = false, lit = make('div', 'lit');
+  lit.id = 'aim';
   function drawSources(front) {
     var box = $('sources');
-    box.textContent = '';
+    box.textContent = ''; box.appendChild(lit);
     list.forEach(function (d, i) {
-      var t = make('div', 'tile' + (i === at ? ' lit' : '') + (d.app === front ? ' now' : '')), img = make('img');
-      t.setAttribute('role', 'option'); t.setAttribute('aria-selected', i === at);
+      var t = d.el = make('div', 'tile' + (d.app === front ? ' now' : '')), img = make('img');
+      t.setAttribute('role', 'option');
       img.src = 'icon/' + d.kind + '.png'; img.alt = '';
-      t.appendChild(img); t.appendChild(make('b', '', d.name)); t.appendChild(make('span', '', d.about));
+      t.appendChild(img); t.appendChild(make('b', '', d.name));
       t.onmouseenter = function () { if (at !== i) aim(i); };
       t.onclick = function () { at = i; choose(); };
       box.appendChild(t);
     });
   }
+  function light() {
+    list.forEach(function (d, i) { d.el.classList.toggle('at', i === at); d.el.setAttribute('aria-selected', i === at); });
+    lit.style.width = list[at].el.offsetWidth + 'px';
+    lit.style.transform = 'translateX(' + list[at].el.offsetLeft + 'px)';
+    $('says').textContent = list[at].about;
+  }
   function aim(i) {
-    var tiles = $('sources').children;
     if (!list.length) return;
-    i = (i + list.length) % list.length;
-    if (tiles[at]) { tiles[at].classList.remove('lit'); tiles[at].setAttribute('aria-selected', false); }
-    at = i; tiles[i].classList.add('lit'); tiles[i].setAttribute('aria-selected', true); stay();
+    at = (i + list.length) % list.length; moved = true; light(); stay();
   }
   // wanted: the source just plugged in, or none.
   function openSources(wanted) {
-    show(wanted ? 'new' : 'sources');
+    show(wanted ? 'new' : 'sources'); moved = false;
+    // What was read as the page loaded shows at once; the TV's answer then puts it right.
+    if (list.length && !wanted) { at = 0; drawSources(''); light(); }
     ask('/sources', null, function (t) {
-      var r = parsed(t), want;
+      var r = parsed(t), held = moved && list[at] && list[at].id, want;
       if (!r || !r.sources.length) return close();
       list = r.sources;
       // The one on screen is where a look begins; the one beside it is what is wanted.
-      want = list.findIndex(function (d) { return wanted ? d.id === wanted : d.app === r.front; });
+      want = list.findIndex(function (d) { return held ? d.id === held : wanted ? d.id === wanted : d.app === r.front; });
       if (wanted && want < 0) return close();
-      at = Math.max(0, want); drawSources(r.front);
+      at = Math.max(0, want); drawSources(r.front); light();
     });
   }
   function choose() {
@@ -81,8 +87,8 @@
   }
 
   /* Settings */
-  var ROW = 82, ROOM = 674;
-  var way = [], items = [], sel = 0, owner = null, pending = null, sending = 0, field = null;
+  var ROW = 82, ROOM = 656;
+  var way = [], items = [], sel = 0, owner = null, pending = null, sending = 0, field = null, leave = null;
   function said(t) { $('about').textContent = t; }
   function readPage(text) {
     items = [];
@@ -101,21 +107,22 @@
     box.textContent = ''; box.appendChild(lens); lens.className = 'lit';
     items.forEach(function (it, i) {
       it.el = make('div'); drawItem(it);
-      it.el.onmouseenter = function () { if (sel !== i && !field) select(i); };
+      it.el.onmouseenter = function () { if (sel !== i && !field && items[i]) select(i); };
       it.el.onclick = function () { if (!field) { sel = i; act(); } };
       box.appendChild(it.el);
     });
     box.classList.remove('busy');
     select(Math.min(way[way.length - 1].at, items.length - 1));
   }
+  function opens(it) { return it.type === 'page' || it.type === 'choice' || it.type === 'text'; }
   function drawItem(it) {
     var e = it.el, s;
-    e.className = 'item ' + it.type + (it.off ? ' off' : ''); e.textContent = '';
+    e.className = 'item is-' + it.type + (it.off ? ' off' : ''); e.textContent = '';
     e.appendChild(make('b', '', it.title));
     if (it.type === 'switch') e.appendChild(make('div', 'switch' + (it.value === 'on' ? ' yes' : '')));
-    else if (it.type === 'page') e.appendChild(make('i', '', '›'));
     else if (it.type === 'pick') e.appendChild(make('i', '', it.value === 'on' ? '●' : ''));
     else e.appendChild(make('i', '', it.shown));
+    if (opens(it)) e.appendChild(make('i', 'go', '›'));
     if (it.type === 'number') {
       s = make('div', 'slide'); s.appendChild(make('u')); s.firstChild.style.width = (it.max > it.min ? (it.value - it.min) / (it.max - it.min) * 100 : 0) + '%'; e.appendChild(s);
     }
@@ -127,11 +134,13 @@
     $('items').style.transform = 'translateY(' + -Math.max(0, Math.min(most, sel * ROW - ROOM / 2 + ROW / 2)) + 'px)';
     said(items[sel] ? items[sel].desc : ''); stay();
   }
+  // Another page: the one that shows takes no more keys while it is read.
+  function turnTo() { items = []; load(); }
   function load() {
     var page = way[way.length - 1].page;
     owner = null; $('items').classList.add('busy');
     ask('/settings?page=' + encodeURIComponent(page), null, function (t) {
-      if (!way.length || way[way.length - 1].page !== page || pending) return;
+      if (!way.length || way[way.length - 1].page !== page || pending || owner) return;
       if (t) readPage(t); else { $('items').classList.remove('busy'); said('The TV did not answer'); }
     });
   }
@@ -149,7 +158,7 @@
   function post(id, value) {
     ask('/settings', { id: id, value: value }, function (t) {
       var r = parsed(t);
-      if (mode !== 'settings' || pending || field) return;
+      if (mode !== 'settings' || pending || field || owner) return;
       load();
       if (!r || !r.ok) setTimeout(function () { said((r && r.error) || 'The TV did not answer'); }, 600);
     });
@@ -157,7 +166,7 @@
   function back() {
     send();
     if (way.length < 2) return close();
-    way.pop(); load();
+    way.pop(); turnTo();
   }
   function options(it) {
     var title = it.title, now = it.opts.findIndex(function (o) { return o.value === it.value; });
@@ -167,9 +176,10 @@
   }
   function type(it) {
     field = make('input'); field.value = it.value; field.maxLength = 60;
-    it.el.replaceChild(field, it.el.lastChild); field.focus();
-    field.onkeydown = function (e) { stay(); if (e.keyCode === 13) done(true); else if (e.keyCode === 461 || e.keyCode === 27) done(false); else return; e.stopPropagation(); e.preventDefault(); };
+    it.el.replaceChild(field, it.el.children[1]); field.focus();
+    field.onkeydown = function (e) { stay(); if (e.keyCode === 13) done(true); else if (e.keyCode === 461 || e.keyCode === 27) done(false); else { if (e.keyCode === 38 || e.keyCode === 40) done(false); return; } e.stopPropagation(); e.preventDefault(); };
     field.onblur = function () { done(true); };
+    leave = done;
     function done(keep) {
       var v = field && field.value;
       if (!field) return;
@@ -182,9 +192,9 @@
     var it = items[sel], id = owner;
     if (!it) return;
     if (it.off) return said(it.desc);
-    if (it.type === 'page') { send(); way.push({ page: it.id, at: 0 }); load(); }
+    if (it.type === 'page') { send(); way.push({ page: it.id, at: 0 }); turnTo(); }
     else if (it.type === 'choice') { send(); options(it); }
-    else if (it.type === 'pick') { way.pop(); post(id, it.id); }
+    else if (it.type === 'pick') { way.pop(); owner = null; items = []; post(id, it.id); }
     else if (it.type === 'switch') change(it, it.value === 'on' ? 'off' : 'on');
     else if (it.type === 'text') type(it);
     else if (it.type === 'do') {
@@ -194,29 +204,33 @@
     }
   }
   function nudge(d, held) {
-    var it = items[sel], i, v;
-    if (!it) return;
-    if (['number', 'choice', 'switch'].indexOf(it.type) < 0) { if (d < 0) back(); return; }
-    if (it.off) return said(it.desc);
-    if (it.type === 'switch') return change(it, d > 0 ? 'on' : 'off');
-    if (it.type === 'choice') {
-      i = it.opts.findIndex(function (o) { return o.value === it.value; }) + d;
-      if (it.opts[i]) change(it, it.opts[i].value, it.opts[i].label);
+    var it = items[sel], v;
+    // Right opens what has an arrow and Left goes back, but on a slider or a switch, which they set.
+    if (!it || (it.type !== 'number' && it.type !== 'switch')) {
+      if (held) return;
+      if (d < 0) back(); else if (it && opens(it)) act();
       return;
     }
+    if (it.off) return said(it.desc);
+    if (it.type === 'switch') return change(it, d > 0 ? 'on' : 'off');
     v = Math.max(it.min, Math.min(it.max, Number(it.value) + d * (held && it.max - it.min > 40 ? 5 : 1)));
     change(it, String(v));
   }
-  function openSettings() { show('settings'); way = [{ page: 'root', at: 0 }]; pending = null; field = null; load(); }
+  function openSettings() { show('settings'); way = [{ page: 'root', at: 0 }]; pending = null; field = null; turnTo(); }
 
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
-    if (!mode) return;
+    if (!mode || field) return;
     e.preventDefault(); stay();
     if (k === 461 || k === 27) { if (mode === 'settings') back(); else close(); }
     else if (mode !== 'settings') { if (k === 37) aim(at - 1); else if (k === 39) aim(at + 1); else if (k === 13 && !e.repeat) choose(); }
     else if (k === 38) { if (sel) select(sel - 1); } else if (k === 40) { if (sel < items.length - 1) select(sel + 1); }
     else if (k === 37) nudge(-1, e.repeat); else if (k === 39) nudge(1, e.repeat); else if (k === 13 && !e.repeat) act();
+  });
+  // Back puts the TV's keyboard away without telling the page; OK on it sends Enter, given time to come first.
+  document.addEventListener('keyboardStateChange', function (e) {
+    var was = field;
+    if (was && e.detail && !e.detail.visibility) setTimeout(function () { if (field === was) leave(false); }, 200);
   });
   function opened(p) {
     if (!p || !p.show) return;
@@ -224,6 +238,7 @@
     else if (p.show === 'new') { if (mode !== 'settings') openSources(p.id); }
     else if (p.show === 'settings') { if (mode === 'settings') close(); else openSettings(); }
   }
+  ask('/sources', null, function (t) { var r = parsed(t); if (r && !mode) list = r.sources; });
   document.addEventListener('webOSRelaunch', function (e) { opened(e.detail); });
   opened(parsed(sys.launchParams || '{}'));
 }());
